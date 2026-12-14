@@ -31,15 +31,13 @@ enum Palette {
         return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
         #endif
     }()
-    /// The sidebar and status bar.
-    static let sidebarPlatform = dynamic(light: (0.890, 0.914, 0.941), dark: (0.122, 0.165, 0.235))
     /// Search hits on the page.
     static let matchPlatform = PlatformColor(red: 0.122, green: 0.373, blue: 0.784, alpha: 0.28)
 
     static var canvas: Color { Color(canvasPlatform) }
-    static var sidebar: Color { Color(sidebarPlatform) }
     static var match: Color { Color(red: 0.839, green: 0.894, blue: 1.0).opacity(0.9) }
     static var source: Color { Color(dynamic(light: (0.973, 0.980, 0.988), dark: (0.086, 0.110, 0.157))) }
+    static var gutter: Color { Color(dynamic(light: (0.937, 0.945, 0.957), dark: (0.071, 0.090, 0.133))) }
     static var lineNumber: Color { Color(dynamic(light: (0.604, 0.651, 0.710), dark: (0.400, 0.447, 0.522))) }
     static var metaText: Color { Color(dynamic(light: (0.416, 0.310, 0.690), dark: (0.690, 0.600, 0.930))) }
     static var fold: Color { Color(dynamic(light: (0.890, 0.914, 0.941), dark: (0.160, 0.200, 0.270))) }

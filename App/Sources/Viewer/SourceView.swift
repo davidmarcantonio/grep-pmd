@@ -92,6 +92,13 @@ struct SourceView: View {
                 }
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background(alignment: .leading) {
+                    // A gutter for the line numbers, as in a Mac code editor.
+                    HStack(spacing: 0) {
+                        Palette.gutter.frame(width: 46)
+                        Divider()
+                    }
+                }
             }
             .onChange(of: focus) { _, line in
                 guard let line else { return }

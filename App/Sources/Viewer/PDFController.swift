@@ -190,6 +190,15 @@ final class PDFController: ObservableObject {
     func zoomToWidth() { fit = .width; refit() }
     func actualSize() { fit = .none; pdfView.autoScales = false; pdfView.scaleFactor = 1; objectWillChange.send() }
 
+    /// A zoom from the status bar's menu; nil fits the whole page.
+    func setZoom(percent: Int?) {
+        guard let percent else { return zoomToFit() }
+        fit = .none
+        pdfView.autoScales = false
+        pdfView.scaleFactor = CGFloat(percent) / 100
+        objectWillChange.send()
+    }
+
     var zoomPercent: Int { Int((pdfView.scaleFactor * 100).rounded()) }
 
     // MARK: Search

@@ -41,6 +41,18 @@ extension FocusedValues {
     }
 }
 
+/// The front window's Export as PDF, for the File menu.
+struct ExportPDFKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+extension FocusedValues {
+    var exportPDF: (() -> Void)? {
+        get { self[ExportPDFKey.self] }
+        set { self[ExportPDFKey.self] = newValue }
+    }
+}
+
 /// View ▸ Page, Split and Source, with Command-1, 2 and 3. Apple asks for
 /// every toolbar item to have a menu command too.
 struct ViewModeCommands: Commands {
@@ -57,6 +69,60 @@ struct ViewModeCommands: Commands {
                 .disabled(mode == nil)
             }
             Divider()
+        }
+    }
+}
+
+/// The menus a Mac user looks in before the toolbar: View for zoom, Go for
+/// pages, File for export. The shortcuts are the ones Mac readers share.
+struct DocumentCommands: Commands {
+    @FocusedObject private var controller: PDFController?
+    @FocusedValue(\.viewMode) private var mode
+    @FocusedValue(\.exportPDF) private var exportPDF
+
+    private var hasPages: Bool {
+        (controller?.pageCount ?? 0) > 0 && mode?.wrappedValue != .source
+    }
+
+    var body: some Commands {
+        CommandGroup(after: .importExport) {
+            Button("Export as PDF…") { exportPDF?() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(exportPDF == nil)
+        }
+
+        CommandGroup(before: .toolbar) {
+            Button("Actual Size") { controller?.actualSize() }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(!hasPages)
+            Button("Zoom In") { controller?.zoomIn() }
+                .keyboardShortcut("=", modifiers: .command)
+                .disabled(!hasPages)
+            Button("Zoom Out") { controller?.zoomOut() }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(!hasPages)
+            Button("Zoom to Fit") { controller?.zoomToFit() }
+                .keyboardShortcut("9", modifiers: .command)
+                .disabled(!hasPages)
+            Button("Zoom to Width") { controller?.zoomToWidth() }
+                .disabled(!hasPages)
+            Divider()
+        }
+
+        CommandMenu("Go") {
+            Button("Previous Page") { controller?.previousPage() }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(!hasPages || controller?.canGoBack != true)
+            Button("Next Page") { controller?.nextPage() }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(!hasPages || controller?.canGoForward != true)
+            Divider()
+            Button("First Page") { controller?.go(toPage: 0) }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .disabled(!hasPages || controller?.canGoBack != true)
+            Button("Last Page") { controller.map { $0.go(toPage: $0.pageCount - 1) } }
+                .keyboardShortcut(.downArrow, modifiers: .command)
+                .disabled(!hasPages || controller?.canGoForward != true)
         }
     }
 }
