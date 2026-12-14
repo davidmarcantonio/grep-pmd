@@ -4,6 +4,16 @@ A free, open-source viewer for [Portable Markdown](https://github.com/portable-m
 
 Open a `.pmd` file to read its pages, search them, check that the file is valid, and export or share it as PDF.
 
+
+## What it does
+
+- **Page, Split and Source views.** Switch with the toolbar or Command-1, 2 and 3. Each page carries a tab with the lines of the file it was laid out from, and Split view marks the same lines in the source.
+- **Search** the pages and the source together. A rail down the side marks every hit.
+- **Check** every file against the spec. Problems link to their line.
+- **Live reload** when the file changes on disk, including editors that save by replacing the file.
+- **Quick Look** previews and Finder thumbnails on the Mac.
+- **Export** or share the pages as PDF.
+
 ## How it works
 
 - **Reading and layout** come from [`pmd-rs`](https://github.com/portable-markdown/pmd-rs), the reference implementation in Rust, pinned to a reviewed commit. `rust/pmd-ffi` wraps its viewer API in a small C interface (`include/pmd_ffi.h`); panics in the library come back as errors rather than crashing the app.

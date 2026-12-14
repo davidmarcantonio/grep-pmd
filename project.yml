@@ -21,6 +21,7 @@ targets:
     sources:
       - App/Sources
       - App/Resources/Assets.xcassets
+      - App/Resources/PrivacyInfo.xcprivacy
       - path: Samples
         buildPhase: none
     dependencies:
