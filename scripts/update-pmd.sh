@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CRATE="$ROOT/rust/pmd-ffi"
 REPO=https://github.com/portable-markdown/pmd-rs
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/rust/target}"
 
 OLD="$(sed -n 's/^pmd-parser = .*rev = "\([0-9a-f]*\)".*/\1/p' "$CRATE/Cargo.toml")"
