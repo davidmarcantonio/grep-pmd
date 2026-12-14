@@ -13,6 +13,7 @@ struct ViewerView: View {
     @SceneStorage("viewMode") private var storedMode: ViewMode = .page
     @State private var query = ""
     @State private var showsCheck = false
+    @State private var showsStatusCheck = false
     @State private var exporting = false
     @State private var showsPageSheet = false
     @State private var sourceFocus: Int?
@@ -68,8 +69,11 @@ struct ViewerView: View {
                     pageIndex: controller.pageIndex,
                     pageCount: document.pdf == nil ? 0 : controller.pageCount,
                     zoom: document.pdf == nil || mode == .source ? nil : controller.zoomPercent,
-                    reloadError: model.reloadError
-                )
+                    reloadError: model.reloadError,
+                    showsCheck: $showsStatusCheck
+                ) {
+                    CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
+                }
             }
         }
         .navigationTitle(name)
@@ -135,10 +139,17 @@ struct ViewerView: View {
         }
     }
 
+    private var hasFindings: Bool {
+        !document.info.valid || document.renderError != nil || !document.info.warnings.isEmpty
+    }
+
     @ViewBuilder
     private var pages: some View {
         if document.pdf != nil {
             PDFKitView(controller: controller)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                    DispatchQueue.main.async { controller.refit() }
+                }
                 .overlay(alignment: .trailing) {
                     MatchRail(
                         matches: controller.matchPositions,
@@ -202,6 +213,7 @@ struct ViewerView: View {
     /// Shows a line in the source, for a problem.
     private func showLine(_ line: Int) {
         showsCheck = false
+        showsStatusCheck = false
         if mode == .page { storedMode = compact ? .source : .split }
         sourceFocus = line
         if let index = page(containing: line) {
@@ -263,12 +275,17 @@ struct ViewerView: View {
                     .keyboardShortcut("-")
                 Button { controller.zoomIn() } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
                     .keyboardShortcut("=")
+                Button { controller.zoomToFit() } label: { Label("Whole Page", systemImage: "arrow.down.right.and.arrow.up.left") }
+                    .keyboardShortcut("0")
             }
             .disabled(document.pdf == nil || mode == .source)
             .help("Zoom")
         }
         #endif
 
+        // The status bar already says when a file checks out, so the toolbar
+        // only speaks up about problems (and always on iPhone, which has no status bar).
+        if compact || hasFindings {
         ToolbarItem {
             Button { showsCheck = true } label: {
                 CheckBadge(info: document.info, renderError: document.renderError)
@@ -277,6 +294,7 @@ struct ViewerView: View {
             .popover(isPresented: $showsCheck) {
                 CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
             }
+        }
         }
 
         ToolbarItem {

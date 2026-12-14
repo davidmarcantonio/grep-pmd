@@ -27,6 +27,11 @@ final class PDFController: ObservableObject {
         didSet { overlays.pageLines = pageLines }
     }
 
+    /// How the zoom follows the window: the whole page, the page width, or
+    /// left where the person put it.
+    enum Fit { case page, width, none }
+    private var fit: Fit = .page
+
     private let overlays = LineTabOverlays()
     private var observers: [NSObjectProtocol] = []
     private var query = ""
@@ -46,8 +51,18 @@ final class PDFController: ObservableObject {
         observers.append(NotificationCenter.default.addObserver(
             forName: .PDFViewScaleChanged, object: pdfView, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.objectWillChange.send() }
+            MainActor.assumeIsolated { self?.scaleChanged() }
         })
+    }
+
+    private var adjusting = false
+
+    /// A pinch or a zoom key leaves the fit; the window's size no longer sets the zoom.
+    private func scaleChanged() {
+        if !adjusting {
+            if fit == .page || (fit == .width && !pdfView.autoScales) { fit = .none }
+        }
+        objectWillChange.send()
     }
 
     deinit {
@@ -60,14 +75,12 @@ final class PDFController: ObservableObject {
         let first = self.document == nil
         let keepPage = pageIndex
         let keepScale = pdfView.scaleFactor
-        let keepAuto = pdfView.autoScales
         self.document = document
         pdfView.document = document
         if first {
             apply(settings)
         } else {
-            pdfView.autoScales = keepAuto
-            if !keepAuto { pdfView.scaleFactor = keepScale }
+            if fit == .none { pdfView.autoScales = false; pdfView.scaleFactor = keepScale } else { refit() }
             go(toPage: min(keepPage, document.pageCount - 1))
         }
         pageCount = document.pageCount
@@ -83,11 +96,37 @@ final class PDFController: ObservableObject {
         case .twoUp: pdfView.displayMode = .twoUpContinuous
         }
         switch settings.startZoom {
-        case .fitWidth: pdfView.autoScales = true
+        case .wholePage: fit = .page
+        case .fitWidth: fit = .width
         case .actualSize:
+            fit = .none
             pdfView.autoScales = false
             pdfView.scaleFactor = 1
         }
+        refit()
+    }
+
+    /// Keeps the chosen fit when the view changes size.
+    func refit() {
+        switch fit {
+        case .none: return
+        case .width:
+            adjusting = true
+            pdfView.autoScales = true
+            adjusting = false
+        case .page:
+            guard let page = pdfView.currentPage ?? document?.page(at: 0) else { return }
+            let box = page.bounds(for: pdfView.displayBox)
+            let size = pdfView.bounds.size
+            guard box.width > 0, box.height > 0, size.width > 0, size.height > 0 else { return }
+            // Room for the desk around the page and for the line tab above it.
+            let scale = min((size.width - 64) / box.width, (size.height - 56) / box.height)
+            adjusting = true
+            pdfView.autoScales = false
+            pdfView.scaleFactor = max(scale, pdfView.minScaleFactor)
+            adjusting = false
+        }
+        objectWillChange.send()
     }
 
     private func updatePage() {
@@ -145,10 +184,11 @@ final class PDFController: ObservableObject {
     func previousPage() { go(toPage: pageIndex - 1) }
     func nextPage() { go(toPage: pageIndex + 1) }
 
-    func zoomIn() { pdfView.autoScales = false; pdfView.zoomIn(nil); objectWillChange.send() }
-    func zoomOut() { pdfView.autoScales = false; pdfView.zoomOut(nil); objectWillChange.send() }
-    func zoomToFit() { pdfView.autoScales = true; objectWillChange.send() }
-    func actualSize() { pdfView.autoScales = false; pdfView.scaleFactor = 1; objectWillChange.send() }
+    func zoomIn() { fit = .none; pdfView.autoScales = false; pdfView.zoomIn(nil); objectWillChange.send() }
+    func zoomOut() { fit = .none; pdfView.autoScales = false; pdfView.zoomOut(nil); objectWillChange.send() }
+    func zoomToFit() { fit = .page; refit() }
+    func zoomToWidth() { fit = .width; refit() }
+    func actualSize() { fit = .none; pdfView.autoScales = false; pdfView.scaleFactor = 1; objectWillChange.send() }
 
     var zoomPercent: Int { Int((pdfView.scaleFactor * 100).rounded()) }
 

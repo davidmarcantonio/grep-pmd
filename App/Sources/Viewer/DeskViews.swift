@@ -125,16 +125,24 @@ struct MatchRail: View {
 // MARK: Status bar
 
 /// What the file is and where you are in it, along the foot of the window.
-struct StatusBar: View {
+struct StatusBar<Panel: View>: View {
     let document: PMDDocument
     let pageIndex: Int
     let pageCount: Int
     let zoom: Int?
     let reloadError: String?
+    /// Open when the check result is clicked: the full check.
+    @Binding var showsCheck: Bool
+    @ViewBuilder let panel: () -> Panel
 
     var body: some View {
         HStack(spacing: 18) {
-            Text(check.text).foregroundStyle(check.color).fontWeight(.medium)
+            Button { showsCheck = true } label: {
+                Text(check.text).foregroundStyle(check.color).fontWeight(.medium)
+            }
+            .buttonStyle(.plain)
+            .help("Show the document check")
+            .popover(isPresented: $showsCheck, arrowEdge: .top, content: panel)
             if let reloadError {
                 Text("Couldn't reload: \(reloadError)").foregroundStyle(.red).lineLimit(1)
             }

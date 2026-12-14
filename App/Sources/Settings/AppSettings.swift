@@ -15,10 +15,11 @@ final class LocalSettingsStore: SettingsStore {
 }
 
 enum StartZoom: String, CaseIterable, Identifiable {
-    case fitWidth, actualSize
+    case wholePage, fitWidth, actualSize
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .wholePage: "Whole page"
         case .fitWidth: "Fit to width"
         case .actualSize: "Actual size"
         }
@@ -48,7 +49,7 @@ final class AppSettings: ObservableObject {
 
     init(store: SettingsStore = LocalSettingsStore()) {
         self.store = store
-        startZoom = (store.value(forKey: "startZoom") as? String).flatMap(StartZoom.init) ?? .fitWidth
+        startZoom = (store.value(forKey: "startZoom") as? String).flatMap(StartZoom.init) ?? .wholePage
         pageLayout = (store.value(forKey: "pageLayout") as? String).flatMap(PageLayout.init) ?? .continuous
         showsThumbnails = store.value(forKey: "showsThumbnails") as? Bool ?? true
     }
