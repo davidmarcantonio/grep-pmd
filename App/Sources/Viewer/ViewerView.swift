@@ -60,6 +60,7 @@ struct ViewerView: View {
         #endif
         .toolbar(id: "viewer") { toolbar }
         .searchable(text: $query, placement: .toolbar, prompt: "Search")
+        .modifier(SearchAsButton())
         .onSubmit(of: .search) { controller.nextMatch() }
         .onChange(of: query) { controller.search(query) }
         .focusedSceneValue(\.viewMode, modeBinding)
@@ -88,6 +89,14 @@ struct ViewerView: View {
             defaultFilename: name
         ) { _ in }
         .sheet(isPresented: $showsPageSheet) { pageSheet }
+        .sheet(isPresented: compact ? $showsStatusCheck : .constant(false)) {
+            NavigationStack {
+                CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
+                    .navigationTitle("Document Check")
+                    .toolbar { Button("Done") { showsStatusCheck = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     // MARK: Layout
@@ -323,13 +332,23 @@ struct ViewerView: View {
         }
 
         if compact {
-            ToolbarItem(id: "mode", placement: .bottomBar) {
-                ViewModePicker(mode: modeBinding, compact: true)
-                    .frame(maxWidth: 260)
+            // iPhone: the document's title menu takes the middle of the bar,
+            // so Page and Source are one button that switches between them.
+            ToolbarItem(id: "mode", placement: .topBarTrailing) {
+                Button {
+                    storedMode = mode == .source ? .page : .source
+                } label: {
+                    if mode == .source {
+                        Label("Show Pages", systemImage: "doc.richtext")
+                    } else {
+                        Label("Show Source", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                }
             }
         } else {
             ToolbarItem(id: "mode", placement: .principal) {
                 ViewModePicker(mode: modeBinding, compact: false)
+                    .frame(width: 260)
             }
         }
         #else
@@ -374,9 +393,9 @@ struct ViewerView: View {
         .defaultCustomization(.hidden)
         #endif
 
-        // The status bar already says when a file checks out, so the toolbar
-        // only speaks up about problems (and always on iPhone, which has no status bar).
-        if compact || hasFindings {
+        // The status bar (on iPhone, the share menu) already says when a file
+        // checks out, so the toolbar only speaks up about problems.
+        if hasFindings {
             ToolbarItem(id: "check", placement: .automatic) {
                 Button { showsCheck = true } label: {
                     CheckBadge(info: document.info, renderError: document.renderError)
@@ -402,6 +421,13 @@ struct ViewerView: View {
                 if let fileURL {
                     ShareLink(item: fileURL) {
                         Label("Share PMD File", systemImage: "doc.text")
+                    }
+                }
+                if compact {
+                    // iPhone has no status bar, so the check lives here when it is clean.
+                    Divider()
+                    Button { showsStatusCheck = true } label: {
+                        Label("Document Check", systemImage: "checkmark.seal")
                     }
                 }
             } label: {
@@ -442,3 +468,18 @@ private struct SearchBar: View {
     }
 }
 
+/// On iPhone the search field would take the whole bottom bar and hide the
+/// Page / Source control, so it shrinks to a button there (iOS 26 and later).
+private struct SearchAsButton: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            content.searchToolbarBehavior(.minimize)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
