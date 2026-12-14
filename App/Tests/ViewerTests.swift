@@ -57,6 +57,15 @@ final class ViewerTests: XCTestCase {
         model.stopWatching()
     }
 
+    func testSourceLinesWrapWithAHangingIndent() {
+        XCTAssertEqual(SourceView.wrap("short", columns: 40, indent: 2), ["short"])
+        let parts = SourceView.wrap("the quick brown fox jumps over the lazy dog", columns: 16, indent: 2)
+        XCTAssertEqual(parts, ["the quick brown", "fox jumps over", "the lazy dog"])
+        XCTAssertTrue(parts.dropFirst().allSatisfy { $0.count <= 14 })
+        XCTAssertEqual(SourceView.wrap(String(repeating: "x", count: 30), columns: 12, indent: 2),
+                       ["xxxxxxxxxxxx", "xxxxxxxxxx", "xxxxxxxx"])
+    }
+
     #if os(macOS)
     /// Draws the window offscreen for each view mode and saves PNGs, so the
     /// layout can be looked at without screen access.

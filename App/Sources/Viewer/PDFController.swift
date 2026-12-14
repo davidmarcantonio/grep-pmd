@@ -13,7 +13,7 @@ struct OutlineEntry: Identifiable, Hashable {
 /// Owns the PDFKit view of one document: page tracking, zoom and search.
 @MainActor
 final class PDFController: ObservableObject {
-    let pdfView = PDFView()
+    let pdfView = DeskPDFView()
     private(set) var document: PDFDocument?
 
     @Published private(set) var pageIndex = 0
@@ -51,6 +51,7 @@ final class PDFController: ObservableObject {
         #endif
         pdfView.backgroundColor = Palette.deskPlatform
         pdfView.pageOverlayViewProvider = overlays
+        pdfView.onPinch = { [weak self] in self?.fit = .none }
         observers.append(NotificationCenter.default.addObserver(
             forName: .PDFViewPageChanged, object: pdfView, queue: .main
         ) { [weak self] _ in
@@ -66,15 +67,9 @@ final class PDFController: ObservableObject {
     /// The desk left showing on every side of a page, in points.
     static let desk: CGFloat = 24
 
-    private var adjusting = false
-    /// The scale the last fit set, to tell a person's zoom from our own.
-    private var fittedScale: CGFloat = 0
-
-    /// A pinch or a zoom key leaves the fit; the window's size no longer sets the zoom.
+    /// A pinch (see DeskPDFView) or a zoom command leaves the fit; PDFKit's
+    /// own scale changes while it lays out don't.
     private func scaleChanged() {
-        if !adjusting, fit != .none, abs(pdfView.scaleFactor - fittedScale) > 0.001 {
-            fit = .none
-        }
         objectWillChange.send()
     }
 
@@ -141,17 +136,39 @@ final class PDFController: ObservableObject {
             let across = (size.width - 2 * Self.desk - scroller - 8) / box.width
             let down = (size.height - 2 * Self.desk) / box.height
             let scale = max(fit == .page ? min(across, down) : across, pdfView.minScaleFactor)
-            adjusting = true
             pdfView.autoScales = false
             pdfView.scaleFactor = scale
-            fittedScale = pdfView.scaleFactor
+            // The whole page is meant to be in view, so show it from its top.
+            if fit == .page, pdfView.displayMode == .singlePageContinuous {
+                show(page, deskAbove: Self.desk)
+            }
             #if os(macOS)
             // A scroll bar only where the pages don't fit.
             pdfView.subviews.compactMap { $0 as? NSScrollView }.forEach { $0.autohidesScrollers = true }
             #endif
-            adjusting = false
         }
         objectWillChange.send()
+    }
+
+    /// Scrolls so the page's top sits that far below the top of the view.
+    /// PDFKit's own `go(to:)` puts it flush against the edge.
+    private func show(_ page: PDFPage, deskAbove: CGFloat) {
+        #if os(macOS)
+        pdfView.layoutDocumentView()
+        guard let scroll = pdfView.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let documentView = scroll.documentView else { return pdfView.go(to: page) }
+        let onView = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
+        let onDocument = documentView.convert(onView, from: pdfView)
+        let clip = scroll.contentView
+        var origin = clip.bounds.origin
+        origin.y = documentView.isFlipped
+            ? onDocument.minY - deskAbove
+            : onDocument.maxY + deskAbove - clip.bounds.height
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+        #else
+        pdfView.go(to: page)
+        #endif
     }
 
     private func updatePage() {
@@ -291,4 +308,21 @@ final class PDFController: ObservableObject {
         guard let document else { return [] }
         return Set(matches.compactMap { $0.pages.first.map(document.index(for:)) })
     }
+}
+
+/// PDFKit's view, telling a person's pinch apart from its own scale changes.
+final class DeskPDFView: PDFView {
+    var onPinch: (() -> Void)?
+
+    #if os(macOS)
+    override func magnify(with event: NSEvent) {
+        onPinch?()
+        super.magnify(with: event)
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        onPinch?()
+        super.smartMagnify(with: event)
+    }
+    #endif
 }

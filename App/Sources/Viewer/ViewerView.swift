@@ -101,6 +101,7 @@ struct ViewerView: View {
         #if os(macOS)
         NavigationSplitView(columnVisibility: sidebarVisibility) {
             PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
+                .frame(minWidth: 200, idealWidth: 230)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)
                 // The system's own toggle can't live in a customizable
                 // toolbar shared by several windows: AppKit inserts it twice

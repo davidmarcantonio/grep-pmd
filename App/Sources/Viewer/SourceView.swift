@@ -83,6 +83,14 @@ struct SourceView: View {
     var onSelect: (Int) -> Void = { _ in }
 
     @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 12
+    /// How many characters fit across the text column; 0 until measured.
+    @State private var columns = 0
+
+    /// The width of one character of the monospaced font.
+    private var characterWidth: CGFloat {
+        let font = PlatformFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        return ("0" as NSString).size(withAttributes: [.font: font]).width
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -114,6 +122,10 @@ struct SourceView: View {
             }
         }
         .font(.system(size: fontSize, design: .monospaced))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            // Less the line numbers (40), the gaps (12 + 12) and a character to spare.
+            columns = max(20, Int((width - 64) / characterWidth) - 1)
+        }
         .background(Palette.source)
         .accessibilityLabel("Source")
     }
@@ -164,12 +176,46 @@ struct SourceView: View {
         case .marker:
             Text(verbatim: line.text).fontWeight(.semibold).foregroundStyle(Color.accentColor)
         case .meta:
-            highlighted(line.text).foregroundStyle(Palette.metaText)
+            wrapped(line.text).foregroundStyle(Palette.metaText)
         case .body:
-            highlighted(line.text).foregroundStyle(.primary)
+            wrapped(line.text).foregroundStyle(.primary)
         case .other:
-            highlighted(line.text).foregroundStyle(.secondary)
+            wrapped(line.text).foregroundStyle(.secondary)
         }
+    }
+
+    /// A long line wraps with a two-character hanging indent, so a wrapped
+    /// part can't be taken for a line of its own. The font is monospaced, so
+    /// the wrap is worked out in characters.
+    private func wrapped(_ text: String) -> some View {
+        let parts = Self.wrap(text, columns: columns, indent: 2)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                highlighted(part)
+                    .padding(.leading, index == 0 ? 0 : 2 * characterWidth)
+            }
+        }
+    }
+
+    /// Cuts a line at spaces into pieces that fit: the first `columns` wide,
+    /// the rest `indent` narrower. A word longer than that is cut where it ends.
+    static func wrap(_ text: String, columns: Int, indent: Int) -> [String] {
+        guard columns > indent + 8, text.count > columns else { return [text] }
+        var parts: [String] = []
+        var rest = Substring(text)
+        var width = columns
+        while rest.count > width {
+            let limit = rest.index(rest.startIndex, offsetBy: width)
+            // A word that ends right at the edge still fits.
+            let cut = rest[limit] == " " ? limit
+                : rest[..<limit].lastIndex(of: " ").flatMap { $0 > rest.startIndex ? $0 : nil } ?? limit
+            parts.append(String(rest[..<cut]))
+            rest = rest[cut...]
+            if rest.first == " " { rest = rest.dropFirst() }
+            width = columns - indent
+        }
+        parts.append(String(rest))
+        return parts
     }
 
     private func highlighted(_ text: String) -> Text {

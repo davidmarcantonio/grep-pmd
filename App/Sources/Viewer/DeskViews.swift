@@ -34,6 +34,13 @@ final class LineTabView: PlatformView {
     init(lines: ClosedRange<Int>?) {
         self.lines = lines
         super.init(frame: .zero)
+        // It draws on paper, which stays white in dark mode, so its colours
+        // come from the light appearance.
+        #if os(macOS)
+        appearance = NSAppearance(named: .aqua)
+        #else
+        overrideUserInterfaceStyle = .light
+        #endif
         #if os(iOS)
         isUserInteractionEnabled = false
         backgroundColor = .clear
@@ -77,13 +84,13 @@ final class LineTabView: PlatformView {
     }
     #endif
 
-    /// One line, "L21–59", small and grey on a faint accent tint, inside the
+    /// One line, "L21–59", small (11pt) and grey on a faint accent tint, inside the
     /// page's top-left margin. Drawn in view points, so it reads the same at
     /// any zoom.
     private func drawTab() {
         guard let lines else { return }
         let text = "L\(lines.lowerBound)–\(lines.upperBound)"
-        let font = PlatformFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        let font = PlatformFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         #if os(macOS)
         let ink = NSColor.secondaryLabelColor
         let tint = NSColor.controlAccentColor.withAlphaComponent(0.12)
