@@ -1,8 +1,12 @@
+#if os(macOS)
 import QuickLookUI
+#else
+import QuickLook
+#endif
 import UniformTypeIdentifiers
 
-/// The Quick Look preview of a `.pmd` file: its pages, laid out by the same
-/// engine as the app.
+/// The Quick Look preview of a `.pmd` file, in Finder and in the Files app:
+/// its pages, laid out by the same engine as the app.
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let source = try Data(contentsOf: request.fileURL)
