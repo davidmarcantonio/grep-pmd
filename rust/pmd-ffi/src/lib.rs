@@ -280,3 +280,10 @@ pub unsafe extern "C" fn pmd_page_lines(source: *const u8, len: usize) -> PmdByt
     };
     PmdBytes::from_string(page_lines(bytes))
 }
+
+/// The pmd-rs commit this bridge was built from, as a NUL-terminated string
+/// that lives for the whole program.
+#[unsafe(no_mangle)]
+pub extern "C" fn pmd_engine_revision() -> *const std::ffi::c_char {
+    concat!(env!("PMD_RS_REV"), "\0").as_ptr().cast()
+}

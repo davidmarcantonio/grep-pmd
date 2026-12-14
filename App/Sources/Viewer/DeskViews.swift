@@ -156,7 +156,7 @@ struct StatusBar<Panel: View>: View {
                 Text(PageSizeName.describe(size))
             }
             Spacer(minLength: 0)
-            Text("PMD 0.1")
+            if let version = PMDEngine.formatVersion(document.source) { Text("PMD \(version)") }
             if let zoom { Text("\(zoom)%") }
         }
         .font(.caption)

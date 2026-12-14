@@ -35,7 +35,13 @@ fn invalid_samples_report_problems() {
         let mut viewer = pmd_web::Viewer::default();
         let json = pmd_ffi::open(&mut viewer, &source);
         assert!(json.contains("\"valid\":false"), "{}: {json}", path.display());
-        assert!(json.contains("\"code\":"), "{}: {json}", path.display());
+        // Conformance: each file is named after the error a checker must report.
+        let code = path.file_stem().unwrap().to_str().unwrap();
+        assert!(
+            json.contains(&format!("\"code\":\"{code}\"")),
+            "{}: expected error code {code}, got {json}",
+            path.display()
+        );
         count += 1;
     }
     assert!(count > 20);

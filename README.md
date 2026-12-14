@@ -59,3 +59,14 @@ xcodebuild -project GrepPMD.xcodeproj -scheme GrepPMD -destination 'platform=mac
 ## Licence
 
 MIT. See [`LICENSE`](LICENSE).
+
+## Keeping up with the spec
+
+grep-pmd uses [pmd-rs](https://github.com/portable-markdown/pmd-rs), the reference implementation, pinned to one commit in `rust/pmd-ffi/Cargo.toml`. To move to a newer one:
+
+```bash
+scripts/update-pmd.sh            # latest pmd-rs
+scripts/update-pmd.sh <commit>   # or a specific commit
+```
+
+The script updates the pin, copies the spec samples that come with that pmd-rs into `Samples/`, runs the conformance tests (every file in `Samples/invalid` must report the error it is named after) and rebuilds the bridge. A weekly GitHub Action runs the same script and opens a pull request when there is something new. The app shows the format version each file declares, and the document check names the pmd-rs commit in use.

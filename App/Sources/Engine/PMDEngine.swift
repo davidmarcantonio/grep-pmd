@@ -65,6 +65,17 @@ final class PMDEngine {
 
     /// Whether data looks like a PMD file. `.pmd` is also Adobe PageMaker's
     /// extension, so the header decides, not the name.
+    /// The pmd-rs commit the bridge was built from (see scripts/update-pmd.sh).
+    static var engineRevision: String { String(cString: pmd_engine_revision()) }
+
+    /// The format version a file declares on its first line, such as "0.1".
+    static func formatVersion(_ data: Data) -> String? {
+        let head = data.prefix(32)
+        guard let text = String(data: head, encoding: .utf8), text.hasPrefix("%PMD-") else { return nil }
+        let version = text.dropFirst(5).prefix { $0.isNumber || $0 == "." }
+        return version.isEmpty ? nil : String(version)
+    }
+
     static func looksLikePMD(_ data: Data) -> Bool {
         var body = data
         // Allow a UTF-8 byte order mark.

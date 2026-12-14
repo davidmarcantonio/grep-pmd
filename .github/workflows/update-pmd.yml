@@ -1,0 +1,41 @@
+# Once a week, checks pmd-rs (the PMD reference implementation) for new
+# commits. When there are some, runs scripts/update-pmd.sh, which also runs
+# the conformance tests, and opens a pull request with the result.
+# Needs "Allow GitHub Actions to create and approve pull requests" turned on
+# under Settings > Actions > General.
+name: Update pmd-rs
+
+on:
+  schedule:
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update pmd-rs and the spec samples
+        run: scripts/update-pmd.sh
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- rust Samples; then
+            echo "pmd-rs is up to date."
+            exit 0
+          fi
+          REV="$(sed -n 's/^pmd-parser = .*rev = "\([0-9a-f]\{7\}\).*/\1/p' rust/pmd-ffi/Cargo.toml)"
+          BRANCH="update-pmd-rs-$REV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add rust Samples
+          git commit -m "Update pmd-rs to $REV"
+          git push -u origin "$BRANCH"
+          gh pr create --draft --title "Update pmd-rs to $REV" \
+            --body "Automated update from scripts/update-pmd.sh. The Rust tests, including the spec conformance test, passed. Run the app tests and open the samples before merging."

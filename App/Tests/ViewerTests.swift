@@ -84,3 +84,15 @@ final class ViewerTests: XCTestCase {
     }
     #endif
 }
+
+final class EngineVersionTests: XCTestCase {
+    func testFormatVersionComesFromTheFile() {
+        XCTAssertEqual(PMDEngine.formatVersion(Data("%PMD-0.1\n%PMD:meta\n".utf8)), "0.1")
+        XCTAssertEqual(PMDEngine.formatVersion(Data("%PMD-0.2\n".utf8)), "0.2")
+        XCTAssertNil(PMDEngine.formatVersion(Data("# Markdown\n".utf8)))
+    }
+
+    func testEngineRevisionIsACommit() {
+        XCTAssertEqual(PMDEngine.engineRevision.count, 40)
+    }
+}

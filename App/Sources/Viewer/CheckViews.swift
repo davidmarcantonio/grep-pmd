@@ -58,12 +58,13 @@ struct CheckPanel: View {
             }
             Section("Document") {
                 if let title = info.title { LabeledContent("Title", value: title) }
-                LabeledContent("Format", value: "PMD 0.1")
+                LabeledContent("Format", value: PMDEngine.formatVersion(document.source).map { "PMD \($0)" } ?? "Unknown")
                 if let pages = info.pages { LabeledContent("Pages", value: "\(pages)") }
                 if let size = info.pageSize { LabeledContent("Page size", value: PageSizeName.describe(size)) }
                 if let faces = info.faces { LabeledContent("Embedded fonts", value: "\(faces)") }
                 if let lang = info.lang { LabeledContent("Language", value: lang) }
                 LabeledContent("Layout recorded", value: info.recorded == true ? "Yes" : "No")
+                LabeledContent("Engine", value: "pmd-rs " + PMDEngine.engineRevision.prefix(7))
                 LabeledContent("File size", value: ByteCountFormatter.string(fromByteCount: Int64(document.source.count), countStyle: .file))
             }
         }
