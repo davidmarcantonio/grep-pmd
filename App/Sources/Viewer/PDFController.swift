@@ -324,5 +324,42 @@ final class DeskPDFView: PDFView {
         onPinch?()
         super.smartMagnify(with: event)
     }
+    #else
+    private weak var watchedScrollView: UIScrollView?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watchPinch()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        watchPinch()
+    }
+
+    /// PDFKit zooms with its own scroll view; listen to that scroll view's
+    /// pinch and double tap, so a window resize afterwards keeps the zoom.
+    private func watchPinch() {
+        guard watchedScrollView == nil, let scrollView = firstScrollView(in: self) else { return }
+        watchedScrollView = scrollView
+        scrollView.pinchGestureRecognizer?.addTarget(self, action: #selector(pinched(_:)))
+        for recognizer in scrollView.gestureRecognizers ?? [] {
+            if let tap = recognizer as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2 {
+                tap.addTarget(self, action: #selector(pinched(_:)))
+            }
+        }
+    }
+
+    private func firstScrollView(in view: UIView) -> UIScrollView? {
+        for sub in view.subviews {
+            if let scroll = sub as? UIScrollView { return scroll }
+            if let found = firstScrollView(in: sub) { return found }
+        }
+        return nil
+    }
+
+    @objc private func pinched(_ recognizer: UIGestureRecognizer) {
+        if recognizer.state == .began || recognizer.state == .ended { onPinch?() }
+    }
     #endif
 }

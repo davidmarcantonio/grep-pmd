@@ -28,11 +28,9 @@ targets:
       - framework: Frameworks/PmdFFI.xcframework
         embed: false
       - target: GrepPMDPreview
-        destinationFilters: [macOS]
         embed: true
         codeSign: true
       - target: GrepPMDThumbnail
-        destinationFilters: [macOS]
         embed: true
         codeSign: true
     preBuildScripts:
@@ -77,7 +75,7 @@ targets:
               public.mime-type: [text/x-pmd]
   GrepPMDPreview:
     type: app-extension
-    platform: macOS
+    supportedDestinations: [macOS, iOS]
     sources:
       - Extensions/Preview
       - Extensions/Shared
@@ -85,11 +83,11 @@ targets:
     dependencies:
       - framework: Frameworks/PmdFFI.xcframework
         embed: false
-      - sdk: QuickLookUI.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.davidmarcantonio.grep-pmd.preview
-        CODE_SIGN_ENTITLEMENTS: Extensions/QuickLook.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Extensions/QuickLook.entitlements
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         OTHER_LDFLAGS: "-lc++"
     info:
       path: Extensions/Preview/Info.plist
@@ -104,7 +102,7 @@ targets:
             QLSupportedContentTypes: [org.portablemarkdown.pmd]
   GrepPMDThumbnail:
     type: app-extension
-    platform: macOS
+    supportedDestinations: [macOS, iOS]
     sources:
       - Extensions/Thumbnail
       - Extensions/Shared
@@ -112,11 +110,11 @@ targets:
     dependencies:
       - framework: Frameworks/PmdFFI.xcframework
         embed: false
-      - sdk: QuickLookThumbnailing.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.davidmarcantonio.grep-pmd.thumbnail
-        CODE_SIGN_ENTITLEMENTS: Extensions/QuickLook.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Extensions/QuickLook.entitlements
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         OTHER_LDFLAGS: "-lc++"
     info:
       path: Extensions/Thumbnail/Info.plist
