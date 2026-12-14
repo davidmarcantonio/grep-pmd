@@ -1,8 +1,50 @@
 # grep-pmd
 
-A free, open-source viewer for [Portable Markdown](https://github.com/portable-markdown/spec) (`.pmd`) files on macOS, iPadOS and iOS.
+A free, open-source viewer for [Portable Markdown](https://github.com/portable-markdown/spec) (`.pmd`) files on macOS, iPadOS and iOS, in the spirit of Preview.
 
-Work in progress.
+Open a `.pmd` file to read its pages, search them, check that the file is valid, and export or share it as PDF.
+
+## How it works
+
+- **Reading and layout** come from [`pmd-rs`](https://github.com/portable-markdown/pmd-rs), the reference implementation in Rust, pinned to a reviewed commit. `rust/pmd-ffi` wraps its viewer API in a small C interface (`include/pmd_ffi.h`); panics in the library come back as errors rather than crashing the app.
+- **Pages** are laid out by `pmd-rs` and shown with PDFKit, which brings text selection, search, thumbnails and zoom.
+- **The app** is SwiftUI with a viewing-only `DocumentGroup`, one target for macOS, iPadOS and iOS.
+- **Opening files**: `.pmd` is also Adobe PageMaker's extension, so the app declares the type as imported and checks for the `%PMD-` header before opening a file.
+- **Settings** go through a `SettingsStore` protocol, backed by `UserDefaults` today, so iCloud sync can be added later without touching the views.
+
+## Building
+
+You need Xcode 26 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Rust.
+
+```bash
+brew install xcodegen rustup
+rustup-init -y
+rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+```
+
+```bash
+scripts/build-rust.sh
+```
+
+```bash
+xcodegen generate && open GrepPMD.xcodeproj
+```
+
+`scripts/build-rust.sh` builds every Apple slice whose Rust target is installed into `Frameworks/PmdFFI.xcframework`. Xcode runs it before each build when the Rust code has changed. Homebrew's own `rust` formula only targets the Mac, so it builds a macOS-only framework.
+
+Tests:
+
+```bash
+(cd rust/pmd-ffi && cargo test --release)
+```
+
+```bash
+xcodebuild -project GrepPMD.xcodeproj -scheme GrepPMD -destination 'platform=macOS' test
+```
+
+## Samples
+
+`Samples/` holds the sample documents from the PMD specification, used by the tests. See [`Samples/README.md`](Samples/README.md) for their licences.
 
 ## Licence
 
