@@ -8,3 +8,4 @@ xcuserdata/
 /.claude/settings.local.json
 /GrepPMD.xcodeproj/
 /App/Resources/Info.plist
+/Extensions/*/Info.plist

@@ -26,6 +26,14 @@ targets:
     dependencies:
       - framework: Frameworks/PmdFFI.xcframework
         embed: false
+      - target: GrepPMDPreview
+        destinationFilters: [macOS]
+        embed: true
+        codeSign: true
+      - target: GrepPMDThumbnail
+        destinationFilters: [macOS]
+        embed: true
+        codeSign: true
     preBuildScripts:
       - name: Build Rust bridge
         script: |
@@ -66,6 +74,59 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [pmd]
               public.mime-type: [text/x-pmd]
+  GrepPMDPreview:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Extensions/Preview
+      - Extensions/Shared
+      - App/Sources/Engine
+    dependencies:
+      - framework: Frameworks/PmdFFI.xcframework
+        embed: false
+      - sdk: QuickLookUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.davidmarcantonio.grep-pmd.preview
+        CODE_SIGN_ENTITLEMENTS: Extensions/QuickLook.entitlements
+        OTHER_LDFLAGS: "-lc++"
+    info:
+      path: Extensions/Preview/Info.plist
+      properties:
+        CFBundleDisplayName: grep-pmd Preview
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewProvider
+          NSExtensionAttributes:
+            QLIsDataBasedPreview: true
+            QLSupportsSearchableItems: false
+            QLSupportedContentTypes: [org.portablemarkdown.pmd]
+  GrepPMDThumbnail:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Extensions/Thumbnail
+      - Extensions/Shared
+      - App/Sources/Engine
+    dependencies:
+      - framework: Frameworks/PmdFFI.xcframework
+        embed: false
+      - sdk: QuickLookThumbnailing.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.davidmarcantonio.grep-pmd.thumbnail
+        CODE_SIGN_ENTITLEMENTS: Extensions/QuickLook.entitlements
+        OTHER_LDFLAGS: "-lc++"
+    info:
+      path: Extensions/Thumbnail/Info.plist
+      properties:
+        CFBundleDisplayName: grep-pmd Thumbnail
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.thumbnail
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ThumbnailProvider
+          NSExtensionAttributes:
+            QLSupportedContentTypes: [org.portablemarkdown.pmd]
+            QLThumbnailMinimumDimension: 0
   GrepPMDTests:
     type: bundle.unit-test
     supportedDestinations: [macOS, iOS]
