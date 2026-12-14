@@ -101,7 +101,7 @@ struct ViewerView: View {
         #if os(macOS)
         NavigationSplitView(columnVisibility: sidebarVisibility) {
             PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 340)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)
                 // The system's own toggle can't live in a customizable
                 // toolbar shared by several windows: AppKit inserts it twice
                 // and throws when a second document opens. The toolbar has
@@ -112,6 +112,19 @@ struct ViewerView: View {
             VStack(spacing: 0) {
                 content
                 statusBar
+            }
+            // The panes run under the toolbar, each tinting it its own
+            // colour; in Split that showed as a seam. One strip of bar
+            // material, as tall as the toolbar, makes it one surface.
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(.bar)
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         #else
@@ -173,17 +186,17 @@ struct ViewerView: View {
         case .page:
             pages
         case .source:
-            source
+            source(followsPage: false)
         case .split:
             #if os(macOS)
             HSplitView {
-                source.frame(minWidth: 280, idealWidth: 420)
+                source(followsPage: true).frame(minWidth: 280, idealWidth: 420)
                 pages.frame(minWidth: 320)
             }
             #else
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    source.frame(width: max(280, proxy.size.width * 0.42))
+                    source(followsPage: true).frame(width: max(280, proxy.size.width * 0.42))
                     Divider()
                     pages
                 }
@@ -224,12 +237,13 @@ struct ViewerView: View {
         }
     }
 
-    private var source: some View {
+    private func source(followsPage: Bool) -> some View {
         SourceView(
             lines: model.sourceLines,
             pageLines: document.pdf == nil ? nil : currentLines,
             problems: problemLines,
             query: query,
+            followsPage: followsPage,
             focus: $sourceFocus,
             onSelect: selectSourceLine
         )
@@ -355,6 +369,8 @@ struct ViewerView: View {
             .disabled(document.pdf == nil || mode == .source)
             .help("Zoom")
         }
+        // The status bar has the zoom; the toolbar item is there to add.
+        .defaultCustomization(.hidden)
         #endif
 
         // The status bar already says when a file checks out, so the toolbar
@@ -424,3 +440,4 @@ private struct SearchBar: View {
         return "\(controller.matchIndex + 1) of \(controller.matches.count)"
     }
 }
+

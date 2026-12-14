@@ -37,10 +37,18 @@ final class PDFController: ObservableObject {
     private var query = ""
 
     init() {
-        pdfView.autoScales = true
+        // The fit is ours: PDFKit's own autoscale fits the width and would
+        // fire scale changes that read as a person zooming.
+        pdfView.autoScales = false
         pdfView.displayMode = .singlePageContinuous
         pdfView.displaysPageBreaks = true
         pdfView.pageShadowsEnabled = true
+        // Desk around and between the pages.
+        #if os(macOS)
+        pdfView.pageBreakMargins = NSEdgeInsets(top: Self.desk, left: Self.desk, bottom: Self.desk, right: Self.desk)
+        #else
+        pdfView.pageBreakMargins = UIEdgeInsets(top: Self.desk, left: Self.desk, bottom: Self.desk, right: Self.desk)
+        #endif
         pdfView.backgroundColor = Palette.deskPlatform
         pdfView.pageOverlayViewProvider = overlays
         observers.append(NotificationCenter.default.addObserver(
@@ -55,12 +63,17 @@ final class PDFController: ObservableObject {
         })
     }
 
+    /// The desk left showing on every side of a page, in points.
+    static let desk: CGFloat = 24
+
     private var adjusting = false
+    /// The scale the last fit set, to tell a person's zoom from our own.
+    private var fittedScale: CGFloat = 0
 
     /// A pinch or a zoom key leaves the fit; the window's size no longer sets the zoom.
     private func scaleChanged() {
-        if !adjusting {
-            if fit == .page || (fit == .width && !pdfView.autoScales) { fit = .none }
+        if !adjusting, fit != .none, abs(pdfView.scaleFactor - fittedScale) > 0.001 {
+            fit = .none
         }
         objectWillChange.send()
     }
@@ -110,20 +123,32 @@ final class PDFController: ObservableObject {
     func refit() {
         switch fit {
         case .none: return
-        case .width:
-            adjusting = true
-            pdfView.autoScales = true
-            adjusting = false
-        case .page:
+        case .width, .page:
+            // Runs again from the view's geometry change once it has its real size.
             guard let page = pdfView.currentPage ?? document?.page(at: 0) else { return }
             let box = page.bounds(for: pdfView.displayBox)
             let size = pdfView.bounds.size
-            guard box.width > 0, box.height > 0, size.width > 0, size.height > 0 else { return }
-            // Room for the desk around the page and for the line tab above it.
-            let scale = min((size.width - 64) / box.width, (size.height - 56) / box.height)
+            guard box.width > 0, box.height > 0, size.width > 2 * Self.desk, size.height > 2 * Self.desk else { return }
+            // Where scroll bars always show, the vertical one takes width.
+            #if os(macOS)
+            let scroller = NSScroller.preferredScrollerStyle == .legacy
+                ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            #else
+            let scroller: CGFloat = 0
+            #endif
+            // PDFKit pads the document a little past the margins; 8 more keeps
+            // a horizontal scroll bar from showing.
+            let across = (size.width - 2 * Self.desk - scroller - 8) / box.width
+            let down = (size.height - 2 * Self.desk) / box.height
+            let scale = max(fit == .page ? min(across, down) : across, pdfView.minScaleFactor)
             adjusting = true
             pdfView.autoScales = false
-            pdfView.scaleFactor = max(scale, pdfView.minScaleFactor)
+            pdfView.scaleFactor = scale
+            fittedScale = pdfView.scaleFactor
+            #if os(macOS)
+            // A scroll bar only where the pages don't fit.
+            pdfView.subviews.compactMap { $0 as? NSScrollView }.forEach { $0.autohidesScrollers = true }
+            #endif
             adjusting = false
         }
         objectWillChange.send()

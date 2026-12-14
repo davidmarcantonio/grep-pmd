@@ -13,7 +13,7 @@ typealias PlatformView = UIView
 
 // MARK: Line tabs
 
-/// Gives each page a blue tab, hanging from its top edge, with the lines of
+/// Gives each page a quiet label in its top-left margin with the lines of
 /// the file the page was laid out from.
 @MainActor
 final class LineTabOverlays: NSObject, @preconcurrency PDFPageOverlayViewProvider {
@@ -22,16 +22,16 @@ final class LineTabOverlays: NSObject, @preconcurrency PDFPageOverlayViewProvide
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> PlatformView? {
         guard let document = view.document else { return nil }
         let index = document.index(for: page)
-        guard pageLines.indices.contains(index), let lines = pageLines[index] else { return nil }
-        return LineTabView(lines: lines)
+        // Every page gets one, for the shadow; only pages with lines get a label.
+        return LineTabView(lines: pageLines.indices.contains(index) ? pageLines[index] : nil)
     }
 }
 
 /// Draws one tab. It takes no clicks, so the page under it works as usual.
 final class LineTabView: PlatformView {
-    let lines: ClosedRange<Int>
+    let lines: ClosedRange<Int>?
 
-    init(lines: ClosedRange<Int>) {
+    init(lines: ClosedRange<Int>?) {
         self.lines = lines
         super.init(frame: .zero)
         #if os(iOS)
@@ -39,7 +39,9 @@ final class LineTabView: PlatformView {
         backgroundColor = .clear
         contentMode = .redraw
         #endif
-        setAccessibilityLabel("Lines \(lines.lowerBound) to \(lines.upperBound) of the source")
+        if let lines {
+            setAccessibilityLabel("Lines \(lines.lowerBound) to \(lines.upperBound) of the source")
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -47,6 +49,20 @@ final class LineTabView: PlatformView {
     #if os(macOS)
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// PDFKit's own page shadow doesn't show on current macOS, so the page
+    /// view under this overlay gets a soft one: the page lifts off the desk.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        guard let page = superview, page.shadow == nil else { return }
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+        shadow.shadowBlurRadius = 8
+        shadow.shadowOffset = CGSize(width: 0, height: -2)
+        page.wantsLayer = true
+        page.superview?.clipsToBounds = false
+        page.shadow = shadow
+    }
     override func draw(_ dirtyRect: NSRect) { drawTab() }
     private func setAccessibilityLabel(_ label: String) {
         setAccessibilityElement(true)
@@ -61,24 +77,31 @@ final class LineTabView: PlatformView {
     }
     #endif
 
-    /// One line, "L21–59", in a blue tab hanging from the page's top edge,
-    /// square where it meets the page and rounded at the foot.
+    /// One line, "L21–59", small and grey on a faint accent tint, inside the
+    /// page's top-left margin. Drawn in view points, so it reads the same at
+    /// any zoom.
     private func drawTab() {
+        guard let lines else { return }
         let text = "L\(lines.lowerBound)–\(lines.upperBound)"
         let font = PlatformFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: PlatformColor.white]
+        #if os(macOS)
+        let ink = NSColor.secondaryLabelColor
+        let tint = NSColor.controlAccentColor.withAlphaComponent(0.12)
+        #else
+        let ink = UIColor.secondaryLabel
+        let tint = UIColor.tintColor.withAlphaComponent(0.12)
+        #endif
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
         let label = NSAttributedString(string: text, attributes: attributes)
         let size = label.size()
-        let tab = CGRect(x: 16, y: 0, width: ceil(size.width) + 12, height: ceil(size.height) + 6)
-        let accent = PlatformColor(red: 0.122, green: 0.373, blue: 0.784, alpha: 1)
-        accent.setFill()
+        let tab = CGRect(x: 12, y: 8, width: ceil(size.width) + 10, height: ceil(size.height) + 4)
+        tint.setFill()
         #if os(macOS)
         NSBezierPath(roundedRect: tab, xRadius: 4, yRadius: 4).fill()
-        NSBezierPath(rect: CGRect(x: tab.minX, y: tab.minY, width: tab.width, height: 4)).fill()
         #else
-        UIBezierPath(roundedRect: tab, byRoundingCorners: [.bottomLeft, .bottomRight], cornerRadii: CGSize(width: 4, height: 4)).fill()
+        UIBezierPath(roundedRect: tab, cornerRadius: 4).fill()
         #endif
-        label.draw(at: CGPoint(x: tab.minX + 6, y: tab.minY + 2))
+        label.draw(at: CGPoint(x: tab.minX + 5, y: tab.minY + 2))
     }
 }
 

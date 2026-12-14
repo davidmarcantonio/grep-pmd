@@ -75,6 +75,9 @@ struct SourceView: View {
     /// Lines with a problem, and whether each is only a warning.
     let problems: [Int: Bool]
     let query: String
+    /// Whether the view opens at the lines of the page in view (Split), or
+    /// at the top of the file (Source).
+    var followsPage = false
     /// A line to scroll to. Cleared once it is shown.
     @Binding var focus: Int?
     var onSelect: (Int) -> Void = { _ in }
@@ -83,7 +86,7 @@ struct SourceView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView([.vertical, .horizontal]) {
+            ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines) { line in
                         row(line)
@@ -107,7 +110,7 @@ struct SourceView: View {
                 focus = nil
             }
             .onAppear {
-                if let first = pageLines?.lowerBound { proxy.scrollTo(first, anchor: .top) }
+                if followsPage, let first = pageLines?.lowerBound { proxy.scrollTo(first, anchor: .top) }
             }
         }
         .font(.system(size: fontSize, design: .monospaced))
@@ -123,9 +126,10 @@ struct SourceView: View {
                 .monospacedDigit()
                 .foregroundStyle(inPage ? Color.accentColor : Palette.lineNumber)
                 .frame(minWidth: 40, alignment: .trailing)
+            // Long lines wrap; the wrapped part stays in the text column.
             content(line)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 16)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 1)
         .padding(.trailing, 12)
