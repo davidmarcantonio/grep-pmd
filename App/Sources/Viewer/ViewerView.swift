@@ -102,6 +102,12 @@ struct ViewerView: View {
         NavigationSplitView(columnVisibility: sidebarVisibility) {
             PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 340)
+                // The system's own toggle can't live in a customizable
+                // toolbar shared by several windows: AppKit inserts it twice
+                // and throws when a second document opens. The toolbar has
+                // its own "sidebar" item instead; View > Show Sidebar still
+                // comes from SidebarCommands.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 content
@@ -312,6 +318,16 @@ struct ViewerView: View {
             }
         }
         #else
+        ToolbarItem(id: "sidebar", placement: .navigation) {
+            Button {
+                withAnimation { settings.showsThumbnails.toggle() }
+            } label: {
+                Label("Sidebar", systemImage: "sidebar.left")
+            }
+            .disabled(document.pdf == nil)
+            .help(settings.showsThumbnails ? "Hide Sidebar" : "Show Sidebar")
+        }
+
         ToolbarItem(id: "mode", placement: .principal) {
             ViewModePicker(mode: modeBinding, compact: false)
         }
