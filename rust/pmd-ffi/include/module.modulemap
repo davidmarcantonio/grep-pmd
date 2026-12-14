@@ -1,0 +1,4 @@
+module PmdFFI {
+    header "pmd_ffi.h"
+    export *
+}

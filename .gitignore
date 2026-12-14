@@ -6,3 +6,6 @@ xcuserdata/
 /rust/target/
 /Frameworks/
 /.claude/settings.local.json
+/GrepPMD.xcodeproj/
+/App/Resources/Info.plist
+/Extensions/*/Info.plist
