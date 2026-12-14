@@ -54,35 +54,18 @@ struct ViewerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if settings.showsThumbnails && !compact && document.pdf != nil && mode != .source {
-                    PageSidebar(controller: controller, document: document)
-                        .frame(width: 210)
-                    Divider()
-                }
-                content
-            }
-            if !compact {
-                StatusBar(
-                    document: document,
-                    pageIndex: controller.pageIndex,
-                    pageCount: document.pdf == nil ? 0 : controller.pageCount,
-                    zoom: document.pdf == nil || mode == .source ? nil : controller.zoomPercent,
-                    reloadError: model.reloadError,
-                    showsCheck: $showsStatusCheck
-                ) {
-                    CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
-                }
-            }
-        }
+        root
+        #if os(iOS)
         .navigationTitle(name)
-        .toolbar { toolbar }
+        #endif
+        .toolbar(id: "viewer") { toolbar }
         .searchable(text: $query, placement: .toolbar, prompt: "Search")
         .modifier(SearchAsButton())
         .onSubmit(of: .search) { controller.nextMatch() }
         .onChange(of: query) { controller.search(query) }
         .focusedSceneValue(\.viewMode, modeBinding)
+        .focusedSceneObject(controller)
+        .focusedSceneValue(\.exportPDF, document.pdf == nil ? nil : { exporting = true })
         .onAppear {
             showPages()
             model.watch(fileURL)
@@ -116,6 +99,90 @@ struct ViewerView: View {
         }
     }
 
+    // MARK: Layout
+
+    /// On the Mac the pages list is a real sidebar: full height, in the
+    /// system material, with the system's own show and hide control. The
+    /// window title and proxy icon come from the document, as in any Mac
+    /// document app.
+    @ViewBuilder
+    private var root: some View {
+        #if os(macOS)
+        NavigationSplitView(columnVisibility: sidebarVisibility) {
+            PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
+                .frame(minWidth: 200, idealWidth: 230)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)
+                // The system's own toggle can't live in a customizable
+                // toolbar shared by several windows: AppKit inserts it twice
+                // and throws when a second document opens. The toolbar has
+                // its own "sidebar" item instead; View > Show Sidebar still
+                // comes from SidebarCommands.
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            VStack(spacing: 0) {
+                content
+                statusBar
+            }
+            // The panes run under the toolbar, each tinting it its own
+            // colour; in Split that showed as a seam. One strip of bar
+            // material, as tall as the toolbar, makes it one surface.
+            .overlay(alignment: .top) {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(.bar)
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .offset(y: -proxy.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        #else
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if settings.showsThumbnails && !compact && document.pdf != nil && mode != .source {
+                    PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
+                        .frame(width: 210)
+                    Divider()
+                }
+                content
+            }
+            if !compact { statusBar }
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { settings.showsThumbnails && document.pdf != nil ? .all : .detailOnly },
+            set: { settings.showsThumbnails = $0 != .detailOnly }
+        )
+    }
+    #endif
+
+    private var statusBar: some View {
+        StatusBar(
+            document: document,
+            pageIndex: controller.pageIndex,
+            pageCount: document.pdf == nil ? 0 : controller.pageCount,
+            zoom: document.pdf == nil || mode == .source ? nil : controller.zoomPercent,
+            reloadError: model.reloadError,
+            showsCheck: $showsStatusCheck,
+            onZoom: { controller.setZoom(percent: $0) }
+        ) {
+            CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
+        }
+    }
+
+    /// In Source view a page in the sidebar scrolls the source to its lines.
+    private func sidebarSelected(_ index: Int) {
+        if mode == .source, let lines = document.pageLines[safe: index] ?? nil {
+            sourceFocus = lines.lowerBound
+        }
+        if compact { showsPageSheet = false }
+    }
+
     private func showPages() {
         controller.pageLines = document.pageLines
         if let pdf = document.pdf { controller.load(pdf, settings: settings) }
@@ -129,17 +196,17 @@ struct ViewerView: View {
         case .page:
             pages
         case .source:
-            source
+            source(followsPage: false)
         case .split:
             #if os(macOS)
             HSplitView {
-                source.frame(minWidth: 280, idealWidth: 420)
+                source(followsPage: true).frame(minWidth: 280, idealWidth: 420)
                 pages.frame(minWidth: 320)
             }
             #else
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    source.frame(width: max(280, proxy.size.width * 0.42))
+                    source(followsPage: true).frame(width: max(280, proxy.size.width * 0.42))
                     Divider()
                     pages
                 }
@@ -180,15 +247,15 @@ struct ViewerView: View {
         }
     }
 
-    private var source: some View {
+    private func source(followsPage: Bool) -> some View {
         SourceView(
             lines: model.sourceLines,
             pageLines: document.pdf == nil ? nil : currentLines,
             problems: problemLines,
             query: query,
+            followsPage: followsPage,
             focus: $sourceFocus,
-            onSelect: selectSourceLine,
-            wraps: compact
+            onSelect: selectSourceLine
         )
     }
 
@@ -234,7 +301,7 @@ struct ViewerView: View {
 
     private var pageSheet: some View {
         NavigationStack {
-            PageSidebar(controller: controller, document: document) { _ in showsPageSheet = false }
+            PageSidebar(controller: controller, document: document, onSelectPage: sidebarSelected)
                 .navigationTitle("Pages")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -250,23 +317,24 @@ struct ViewerView: View {
 
     // MARK: Toolbar
 
+    /// Every item has an id, so on the Mac the toolbar can be customised
+    /// from its context menu, and every item has a menu command too.
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
+    private var toolbar: some CustomizableToolbarContent {
+        #if os(iOS)
+        ToolbarItem(id: "pages", placement: .navigation) {
             Button {
                 if compact { showsPageSheet = true } else { settings.showsThumbnails.toggle() }
             } label: {
                 Label("Pages", systemImage: "sidebar.left")
             }
-            .help("Show or hide the pages sidebar")
             .disabled(document.pdf == nil || mode == .source)
         }
 
-        #if os(iOS)
         if compact {
             // iPhone: the document's title menu takes the middle of the bar,
             // so Page and Source are one button that switches between them.
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(id: "mode", placement: .topBarTrailing) {
                 Button {
                     storedMode = mode == .source ? .page : .source
                 } label: {
@@ -278,46 +346,68 @@ struct ViewerView: View {
                 }
             }
         } else {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(id: "mode", placement: .principal) {
                 ViewModePicker(mode: modeBinding, compact: false)
                     .frame(width: 260)
             }
         }
         #else
-        ToolbarItem(placement: .principal) {
-            ViewModePicker(mode: modeBinding, compact: false)
-                .frame(width: 210)
+        ToolbarItem(id: "sidebar", placement: .navigation) {
+            Button {
+                withAnimation { settings.showsThumbnails.toggle() }
+            } label: {
+                Label("Sidebar", systemImage: "sidebar.left")
+            }
+            .disabled(document.pdf == nil)
+            .help(settings.showsThumbnails ? "Hide Sidebar" : "Show Sidebar")
         }
 
-        ToolbarItem {
+        ToolbarItem(id: "mode", placement: .principal) {
+            ViewModePicker(mode: modeBinding, compact: false)
+        }
+
+        ToolbarItem(id: "pageNav", placement: .automatic) {
+            ControlGroup {
+                Button { controller.previousPage() } label: { Label("Previous Page", systemImage: "chevron.up") }
+                    .disabled(!controller.canGoBack)
+                Button { controller.nextPage() } label: { Label("Next Page", systemImage: "chevron.down") }
+                    .disabled(!controller.canGoForward)
+            } label: {
+                Label("Page", systemImage: "chevron.up.chevron.down")
+            }
+            .disabled(document.pdf == nil || mode == .source)
+            .help("Previous or next page")
+        }
+
+        ToolbarItem(id: "zoom", placement: .automatic) {
             ControlGroup {
                 Button { controller.zoomOut() } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
-                    .keyboardShortcut("-")
                 Button { controller.zoomIn() } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
-                    .keyboardShortcut("=")
-                Button { controller.zoomToFit() } label: { Label("Whole Page", systemImage: "arrow.down.right.and.arrow.up.left") }
-                    .keyboardShortcut("0")
+            } label: {
+                Label("Zoom", systemImage: "plus.magnifyingglass")
             }
             .disabled(document.pdf == nil || mode == .source)
             .help("Zoom")
         }
+        // The status bar has the zoom; the toolbar item is there to add.
+        .defaultCustomization(.hidden)
         #endif
 
         // The status bar (on iPhone, the share menu) already says when a file
         // checks out, so the toolbar only speaks up about problems.
         if hasFindings {
-        ToolbarItem {
-            Button { showsCheck = true } label: {
-                CheckBadge(info: document.info, renderError: document.renderError)
+            ToolbarItem(id: "check", placement: .automatic) {
+                Button { showsCheck = true } label: {
+                    CheckBadge(info: document.info, renderError: document.renderError)
+                }
+                .help("Document check")
+                .popover(isPresented: $showsCheck) {
+                    CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
+                }
             }
-            .help("Document check")
-            .popover(isPresented: $showsCheck) {
-                CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
-            }
-        }
         }
 
-        ToolbarItem {
+        ToolbarItem(id: "share", placement: .automatic) {
             Menu {
                 if let pdf = document.pdf {
                     ShareLink(item: ExportedPDF(data: pdf, name: name + ".pdf"),
