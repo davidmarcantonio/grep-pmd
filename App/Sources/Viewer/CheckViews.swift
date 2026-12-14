@@ -36,6 +36,8 @@ struct CheckBadge: View {
 struct CheckPanel: View {
     let document: PMDDocument
     let fileURL: URL?
+    /// Shows a line of the source, for a problem that names one.
+    var onSelectLine: ((Int) -> Void)?
 
     var body: some View {
         let info = document.info
@@ -51,7 +53,7 @@ struct CheckPanel: View {
             }
             if !info.problems.isEmpty {
                 Section(info.valid ? "Warnings" : "Problems") {
-                    ForEach(info.problems) { ProblemRow(problem: $0) }
+                    ForEach(info.problems) { ProblemRow(problem: $0, onSelectLine: onSelectLine) }
                 }
             }
             Section("Document") {
@@ -72,8 +74,19 @@ struct CheckPanel: View {
 
 struct ProblemRow: View {
     let problem: PMDProblem
+    var onSelectLine: ((Int) -> Void)?
 
     var body: some View {
+        if let onSelectLine, problem.line > 0 {
+            Button { onSelectLine(problem.line) } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows line \(problem.line) in the source")
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Image(systemName: problem.warning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
@@ -95,16 +108,17 @@ struct ProblemRow: View {
 /// Shown in place of the pages when the file can't be laid out.
 struct ProblemView: View {
     let document: PMDDocument
+    var onSelectLine: ((Int) -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
             ContentUnavailableView {
                 Label("This file can't be shown", systemImage: "doc.badge.ellipsis")
             } description: {
-                Text(document.renderError ?? "grep-pmd found problems that stop the pages being laid out. Fix them in the source and open the file again.")
+                Text(document.renderError ?? "grep-pmd found problems that stop the pages being laid out. Fix them in the source and the pages come back as soon as the file is saved.")
             }
             .frame(maxHeight: 260)
-            List(document.info.problems) { ProblemRow(problem: $0) }
+            List(document.info.problems) { ProblemRow(problem: $0, onSelectLine: onSelectLine) }
                 .frame(maxWidth: 640)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

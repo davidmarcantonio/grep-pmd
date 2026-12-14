@@ -90,12 +90,28 @@ final class PMDEngine {
         return pdf
     }
 
+    /// The lines of the file each page was laid out from, counted from 1,
+    /// one entry per page. Nil for a page with nothing from the body. Empty
+    /// when the file can't be laid out.
+    static func pageLines(_ source: Data) -> [ClosedRange<Int>?] {
+        let answer = source.withUnsafeBytes { raw in
+            takeStatic(pmd_page_lines(raw.bindMemory(to: UInt8.self).baseAddress, raw.count))
+        }
+        guard let pairs = try? JSONDecoder().decode([[Int]?].self, from: answer) else { return [] }
+        return pairs.map { pair in
+            guard let pair, pair.count == 2, pair[0] <= pair[1] else { return nil }
+            return pair[0]...pair[1]
+        }
+    }
+
     func pageSVG(_ index: Int) -> String? {
         let svg = take(pmd_viewer_page_svg(viewer, index))
         return svg.isEmpty ? nil : String(decoding: svg, as: UTF8.self)
     }
 
-    private func take(_ bytes: PmdBytes) -> Data {
+    private func take(_ bytes: PmdBytes) -> Data { Self.takeStatic(bytes) }
+
+    private static func takeStatic(_ bytes: PmdBytes) -> Data {
         defer { pmd_bytes_free(bytes) }
         guard let ptr = bytes.ptr, bytes.len > 0 else { return Data() }
         return Data(bytes: ptr, count: bytes.len)

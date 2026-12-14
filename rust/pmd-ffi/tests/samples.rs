@@ -47,3 +47,20 @@ fn not_utf8_is_a_problem() {
     let json = pmd_ffi::open(&mut viewer, &[0xff, 0xfe, 0x00]);
     assert!(json.contains("encoding"));
 }
+
+#[test]
+fn page_lines_point_at_the_body() {
+    let path = samples().join("article.pmd");
+    let source = std::fs::read(&path).unwrap();
+    let json = pmd_ffi::page_lines(&source);
+    eprintln!("article page lines: {json}");
+    assert!(json.starts_with("[["), "{json}");
+    let text = String::from_utf8(source).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    // Every first line is inside the body and is not blank.
+    for pair in json.trim_matches(|c| c == '[' || c == ']').split("],[") {
+        let first: usize = pair.split(',').next().unwrap().parse().unwrap();
+        let line = lines[first - 1];
+        assert!(!line.trim().is_empty() && !line.starts_with("%PMD"), "line {first}: {line:?}");
+    }
+}

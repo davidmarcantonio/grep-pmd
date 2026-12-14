@@ -91,6 +91,78 @@ pub fn open(viewer: &mut Viewer, source: &[u8]) -> String {
     }
 }
 
+/// The lines of the file that each page was laid out from, as JSON: one
+/// `[first, last]` pair per page, counted from 1 as an editor counts the
+/// lines of the whole file, or `null` for a page with nothing from the body.
+/// A page's range runs to the line before the next page's first block, so a
+/// block that breaks across pages belongs to both. `null` for the whole
+/// answer when the file can't be laid out.
+pub fn page_lines(source: &[u8]) -> String {
+    let Ok(text) = std::str::from_utf8(source) else {
+        return "null".into();
+    };
+    catch_unwind(AssertUnwindSafe(|| page_lines_of(text))).unwrap_or_else(|_| "null".into())
+}
+
+fn page_lines_of(text: &str) -> String {
+    use pmd_layout::{Item, Part};
+    let Ok(doc) = pmd_parser::parse(text) else {
+        return "null".into();
+    };
+    let layout = match doc.layout {
+        Some(_) => pmd_layout::paint(&doc),
+        None => pmd_layout::layout(&doc),
+    };
+    let Ok(layout) = layout else {
+        return "null".into();
+    };
+    // The body runs from the line after its marker to the line before the
+    // next section marker.
+    let body_marker = doc.body_line(0);
+    let body_last = text
+        .lines()
+        .enumerate()
+        .skip(body_marker)
+        .find(|(_, line)| line.starts_with("%PMD:"))
+        .map(|(index, _)| index)
+        .unwrap_or_else(|| text.lines().count());
+    let starts: Vec<Option<(usize, usize)>> = layout
+        .pages
+        .iter()
+        .map(|items| {
+            let lines = items.iter().filter_map(|item| match item {
+                Item::Part(Part::Text(line) | Part::Cell(line, _) | Part::Marker(line)) if *line > 0 => {
+                    Some(doc.body_line(*line))
+                }
+                _ => None,
+            });
+            lines.fold(None, |range: Option<(usize, usize)>, line| match range {
+                None => Some((line, line)),
+                Some((low, high)) => Some((low.min(line), high.max(line))),
+            })
+        })
+        .collect();
+    let mut out = String::from("[");
+    for (index, range) in starts.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        match range {
+            None => out.push_str("null"),
+            Some((first, high)) => {
+                let next = starts[index + 1..].iter().flatten().map(|r| r.0).next();
+                let last = match next {
+                    Some(next) if next > *first => (next - 1).max(*high),
+                    _ => body_last.max(*high),
+                };
+                out.push_str(&format!("[{first},{last}]"));
+            }
+        }
+    }
+    out.push(']');
+    out
+}
+
 /// Makes a viewer with no document open. Free it with `pmd_viewer_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn pmd_viewer_new() -> *mut PmdViewer {
@@ -193,4 +265,18 @@ pub unsafe extern "C" fn pmd_bytes_free(bytes: PmdBytes) {
     if !bytes.ptr.is_null() {
         drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(bytes.ptr, bytes.len)) });
     }
+}
+
+/// The lines each page was laid out from, as JSON; see `page_lines`.
+///
+/// # Safety
+/// `source` points to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pmd_page_lines(source: *const u8, len: usize) -> PmdBytes {
+    let bytes = if source.is_null() || len == 0 {
+        &[][..]
+    } else {
+        unsafe { slice::from_raw_parts(source, len) }
+    };
+    PmdBytes::from_string(page_lines(bytes))
 }

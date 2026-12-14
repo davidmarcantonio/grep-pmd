@@ -9,9 +9,10 @@ struct GrepPMDApp: App {
             ViewerView(document: file.document, fileURL: file.fileURL)
                 .environmentObject(settings)
                 #if os(macOS)
-                .frame(minWidth: 640, minHeight: 480)
+                .frame(minWidth: 720, minHeight: 480)
                 #endif
         }
+        .commands { ViewModeCommands() }
 
         #if os(macOS)
         Settings {

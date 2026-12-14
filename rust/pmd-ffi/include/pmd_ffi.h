@@ -35,6 +35,9 @@ PmdBytes pmd_viewer_page_svg(const PmdViewer *viewer, size_t index);
 /// The words, links and form fields of one page as JSON, counted from zero.
 PmdBytes pmd_viewer_page_text(const PmdViewer *viewer, size_t index);
 
+/// The lines of the file each page was laid out from, as JSON: one [first, last] pair or null per page.
+PmdBytes pmd_page_lines(const uint8_t *source, size_t len);
+
 void pmd_bytes_free(PmdBytes bytes);
 
 #ifdef __cplusplus

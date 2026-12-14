@@ -12,6 +12,8 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # The reference implementation, pinned to a reviewed commit.
 pmd-web = { git = "https://github.com/portable-markdown/pmd-rs", rev = "9af0341895e5a3bd9ab68537b6cd4c1aacef1370" }
+pmd-parser = { git = "https://github.com/portable-markdown/pmd-rs", rev = "9af0341895e5a3bd9ab68537b6cd4c1aacef1370" }
+pmd-layout = { git = "https://github.com/portable-markdown/pmd-rs", rev = "9af0341895e5a3bd9ab68537b6cd4c1aacef1370" }
 
 # Unlike upstream, keep unwinding on: a panic in the parser or layout on a
 # malformed file must come back to the app as an error, not end the process.

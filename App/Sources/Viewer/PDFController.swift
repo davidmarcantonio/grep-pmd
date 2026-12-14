@@ -2,6 +2,14 @@ import Combine
 import PDFKit
 import SwiftUI
 
+/// A heading of the document, for the sidebar.
+struct OutlineEntry: Identifiable, Hashable {
+    let id: Int
+    let title: String
+    let depth: Int
+    let pageIndex: Int
+}
+
 /// Owns the PDFKit view of one document: page tracking, zoom and search.
 @MainActor
 final class PDFController: ObservableObject {
@@ -12,19 +20,33 @@ final class PDFController: ObservableObject {
     @Published private(set) var pageCount = 0
     @Published private(set) var matches: [PDFSelection] = []
     @Published private(set) var matchIndex = 0
+    @Published private(set) var outline: [OutlineEntry] = []
 
+    /// The source lines of each page, for the tabs drawn on the pages.
+    var pageLines: [ClosedRange<Int>?] = [] {
+        didSet { overlays.pageLines = pageLines }
+    }
+
+    private let overlays = LineTabOverlays()
     private var observers: [NSObjectProtocol] = []
+    private var query = ""
 
     init() {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displaysPageBreaks = true
         pdfView.pageShadowsEnabled = true
-        pdfView.backgroundColor = Palette.canvasPlatform
+        pdfView.backgroundColor = Palette.deskPlatform
+        pdfView.pageOverlayViewProvider = overlays
         observers.append(NotificationCenter.default.addObserver(
             forName: .PDFViewPageChanged, object: pdfView, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePage() }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .PDFViewScaleChanged, object: pdfView, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.objectWillChange.send() }
         })
     }
 
@@ -32,13 +54,26 @@ final class PDFController: ObservableObject {
         observers.forEach(NotificationCenter.default.removeObserver)
     }
 
+    /// Shows new pages. On a reload the page in view and the zoom stay put.
     func load(_ data: Data, settings: AppSettings) {
-        guard document == nil, let document = PDFDocument(data: data) else { return }
+        guard let document = PDFDocument(data: data) else { return }
+        let first = self.document == nil
+        let keepPage = pageIndex
+        let keepScale = pdfView.scaleFactor
+        let keepAuto = pdfView.autoScales
         self.document = document
         pdfView.document = document
-        apply(settings)
+        if first {
+            apply(settings)
+        } else {
+            pdfView.autoScales = keepAuto
+            if !keepAuto { pdfView.scaleFactor = keepScale }
+            go(toPage: min(keepPage, document.pageCount - 1))
+        }
         pageCount = document.pageCount
+        outline = Self.outline(of: document)
         updatePage()
+        if !query.isEmpty { search(query) }
     }
 
     func apply(_ settings: AppSettings) {
@@ -60,12 +95,50 @@ final class PDFController: ObservableObject {
         pageIndex = document.index(for: page)
     }
 
+    private static func outline(of document: PDFDocument) -> [OutlineEntry] {
+        var entries: [OutlineEntry] = []
+        func walk(_ item: PDFOutline, depth: Int) {
+            for index in 0..<item.numberOfChildren {
+                guard let child = item.child(at: index) else { continue }
+                if let page = child.destination?.page {
+                    entries.append(OutlineEntry(
+                        id: entries.count,
+                        title: child.label ?? "Untitled",
+                        depth: depth,
+                        pageIndex: document.index(for: page)
+                    ))
+                }
+                walk(child, depth: depth + 1)
+            }
+        }
+        if let root = document.outlineRoot { walk(root, depth: 0) }
+        return entries
+    }
+
+    /// A small picture of a page, for the sidebar.
+    func thumbnail(of index: Int, size: CGSize) -> Image? {
+        guard let page = document?.page(at: index) else { return nil }
+        let picture = page.thumbnail(of: size, for: .mediaBox)
+        #if os(macOS)
+        return Image(nsImage: picture)
+        #else
+        return Image(uiImage: picture)
+        #endif
+    }
+
+    /// Where a page's first heading is, or its label, for the sidebar.
+    func title(of index: Int, label: String?) -> String {
+        outline.first(where: { $0.pageIndex == index })?.title ?? "Page \(label ?? String(index + 1))"
+    }
+
     // MARK: Navigation and zoom
 
     func go(toPage index: Int) {
         guard let page = document?.page(at: index) else { return }
         pdfView.go(to: page)
     }
+
+    func go(to entry: OutlineEntry) { go(toPage: entry.pageIndex) }
 
     var canGoBack: Bool { pageIndex > 0 }
     var canGoForward: Bool { pageIndex + 1 < pageCount }
@@ -82,7 +155,7 @@ final class PDFController: ObservableObject {
     // MARK: Search
 
     func search(_ text: String) {
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let document, !query.isEmpty else {
             clearSearch()
             return
@@ -113,10 +186,35 @@ final class PDFController: ObservableObject {
         showMatch()
     }
 
+    func showMatch(at index: Int) {
+        guard matches.indices.contains(index) else { return }
+        matchIndex = index
+        showMatch()
+    }
+
     private func showMatch() {
         guard matches.indices.contains(matchIndex) else { return }
         let match = matches[matchIndex]
         pdfView.setCurrentSelection(match, animate: false)
         pdfView.go(to: match)
+    }
+
+    /// Where each match is in the whole document, from 0 at the top of the
+    /// first page to 1 at the foot of the last, for the match rail.
+    var matchPositions: [Double] {
+        guard let document, pageCount > 0 else { return [] }
+        return matches.compactMap { match in
+            guard let page = match.pages.first else { return nil }
+            let bounds = page.bounds(for: .mediaBox)
+            let box = match.bounds(for: page)
+            let down = bounds.height > 0 ? 1 - (box.midY - bounds.minY) / bounds.height : 0
+            return (Double(document.index(for: page)) + Double(down)) / Double(pageCount)
+        }
+    }
+
+    /// Pages that have a match, for the sidebar.
+    var pagesWithMatches: Set<Int> {
+        guard let document else { return [] }
+        return Set(matches.compactMap { $0.pages.first.map(document.index(for:)) })
     }
 }

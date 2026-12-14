@@ -8,7 +8,8 @@ extension UTType {
 }
 
 /// A `.pmd` file opened for viewing. The file is read, checked and laid out
-/// once, when it opens; the pages are kept as PDF for PDFKit to show.
+/// when it opens, and again when it changes on disk; the pages are kept as
+/// PDF for PDFKit to show.
 struct PMDDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.portableMarkdown]
     static let writableContentTypes: [UTType] = []
@@ -19,6 +20,8 @@ struct PMDDocument: FileDocument {
     let pdf: Data?
     /// Why there is no PDF, when the file is valid but export failed.
     let renderError: String?
+    /// The lines of the file each page came from, one entry per page.
+    let pageLines: [ClosedRange<Int>?]
 
     init(source: Data) throws {
         guard PMDEngine.looksLikePMD(source) else {
@@ -38,10 +41,17 @@ struct PMDDocument: FileDocument {
                 self.pdf = nil
                 self.renderError = error.localizedDescription
             }
+            self.pageLines = PMDEngine.pageLines(source)
         } else {
             self.pdf = nil
             self.renderError = nil
+            self.pageLines = []
         }
+    }
+
+    /// Reads the file again, for live reload.
+    init(contentsOf url: URL) throws {
+        try self.init(source: Data(contentsOf: url))
     }
 
     init(configuration: ReadConfiguration) throws {

@@ -1,16 +1,23 @@
 import SwiftUI
 
-/// One open document: thumbnails, pages, and a toolbar in the manner of Preview.
+/// One open document. Page view shows the pages on the drafting desk; Source
+/// shows the file as text; Split shows both, kept in step.
 struct ViewerView: View {
-    let document: PMDDocument
     let fileURL: URL?
+    /// The copy the system read. Live reload keeps its own copy in `model`.
+    private let systemDocument: PMDDocument
 
     @EnvironmentObject private var settings: AppSettings
+    @StateObject private var model: DocumentModel
     @StateObject private var controller = PDFController()
+    @SceneStorage("viewMode") private var storedMode: ViewMode = .page
     @State private var query = ""
     @State private var showsCheck = false
     @State private var exporting = false
-    @State private var showsThumbnailSheet = false
+    @State private var showsPageSheet = false
+    @State private var sourceFocus: Int?
+    /// When a click in the source moved the pages, the source stays put.
+    @State private var pageMovedBySource = false
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -19,91 +26,237 @@ struct ViewerView: View {
     private let compact = false
     #endif
 
+    init(document: PMDDocument, fileURL: URL?, mode: ViewMode = .page) {
+        self.fileURL = fileURL
+        _storedMode = SceneStorage(wrappedValue: mode, "viewMode")
+        self.systemDocument = document
+        _model = StateObject(wrappedValue: DocumentModel(document: document, url: fileURL))
+    }
+
+    private var document: PMDDocument { model.document }
+
+    /// The mode in use: Split falls back to Page where it doesn't fit.
+    private var mode: ViewMode {
+        get { compact && storedMode == .split ? .page : storedMode }
+    }
+
+    private var modeBinding: Binding<ViewMode> {
+        Binding(get: { mode }, set: { storedMode = $0 })
+    }
+
     private var name: String {
         fileURL?.deletingPathExtension().lastPathComponent ?? document.info.title ?? "Untitled"
     }
 
+    private var currentLines: ClosedRange<Int>? {
+        document.pageLines[safe: controller.pageIndex] ?? nil
+    }
+
     var body: some View {
-        Group {
-            if let pdf = document.pdf {
-                pages
-                    .onAppear { controller.load(pdf, settings: settings) }
-                    .onChange(of: settings.pageLayout) { controller.apply(settings) }
-            } else {
-                ProblemView(document: document)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if settings.showsThumbnails && !compact && document.pdf != nil && mode != .source {
+                    PageSidebar(controller: controller, document: document)
+                        .frame(width: 210)
+                    Divider()
+                }
+                content
+            }
+            if !compact {
+                StatusBar(
+                    document: document,
+                    pageIndex: controller.pageIndex,
+                    pageCount: document.pdf == nil ? 0 : controller.pageCount,
+                    zoom: document.pdf == nil || mode == .source ? nil : controller.zoomPercent,
+                    reloadError: model.reloadError
+                )
             }
         }
         .navigationTitle(name)
-        #if os(macOS)
-        .navigationSubtitle(subtitle)
-        #endif
         .toolbar { toolbar }
         .searchable(text: $query, placement: .toolbar, prompt: "Search")
         .onSubmit(of: .search) { controller.nextMatch() }
         .onChange(of: query) { controller.search(query) }
+        .focusedSceneValue(\.viewMode, modeBinding)
+        .onAppear {
+            showPages()
+            model.watch(fileURL)
+        }
+        .onDisappear { model.stopWatching() }
+        .onChange(of: model.generation) { showPages() }
+        .onChange(of: systemDocument.source) { model.replace(with: systemDocument) }
+        .onChange(of: fileURL) { model.watch(fileURL) }
+        .onChange(of: settings.pageLayout) { controller.apply(settings) }
+        .onChange(of: controller.pageIndex) {
+            if pageMovedBySource {
+                pageMovedBySource = false
+            } else if mode == .split {
+                sourceFocus = currentLines?.lowerBound
+            }
+        }
         .fileExporter(
             isPresented: $exporting,
             document: document.pdf.map(PDFFile.init),
             contentType: .pdf,
             defaultFilename: name
         ) { _ in }
+        .sheet(isPresented: $showsPageSheet) { pageSheet }
     }
 
-    private var subtitle: String {
-        var parts: [String] = []
-        if controller.pageCount > 0 {
-            parts.append("Page \(controller.pageIndex + 1) of \(controller.pageCount)")
-        }
-        parts.append("PMD 0.1")
-        return parts.joined(separator: " · ")
+    private func showPages() {
+        controller.pageLines = document.pageLines
+        if let pdf = document.pdf { controller.load(pdf, settings: settings) }
     }
 
-    private var pages: some View {
-        HStack(spacing: 0) {
-            if settings.showsThumbnails && !compact && controller.pageCount > 1 {
-                ThumbnailColumn(controller: controller)
-                    .frame(width: 150)
-                Divider()
+    // MARK: Content
+
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .page:
+            pages
+        case .source:
+            source
+        case .split:
+            #if os(macOS)
+            HSplitView {
+                source.frame(minWidth: 280, idealWidth: 420)
+                pages.frame(minWidth: 320)
             }
+            #else
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    source.frame(width: max(280, proxy.size.width * 0.42))
+                    Divider()
+                    pages
+                }
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var pages: some View {
+        if document.pdf != nil {
             PDFKitView(controller: controller)
+                .overlay(alignment: .trailing) {
+                    MatchRail(
+                        matches: controller.matchPositions,
+                        current: controller.matchIndex,
+                        problems: problemPositions,
+                        onSelect: controller.showMatch(at:)
+                    )
+                    .padding(.trailing, 4)
+                }
                 .overlay(alignment: .bottom) {
-                    if !controller.matches.isEmpty || !query.isEmpty {
+                    if !query.isEmpty {
                         SearchBar(controller: controller, query: query)
                             .padding(.bottom, 16)
                     }
                 }
-        }
-        .background(Palette.canvas)
-        .sheet(isPresented: $showsThumbnailSheet) {
-            NavigationStack {
-                ThumbnailColumn(controller: controller)
-                    .navigationTitle("Pages")
-                    #if os(iOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                    #endif
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showsThumbnailSheet = false }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
+                .background(Palette.canvas)
+        } else {
+            ProblemView(document: document, onSelectLine: showLine)
         }
     }
+
+    private var source: some View {
+        SourceView(
+            lines: model.sourceLines,
+            pageLines: document.pdf == nil ? nil : currentLines,
+            problems: problemLines,
+            query: query,
+            focus: $sourceFocus,
+            onSelect: selectSourceLine
+        )
+    }
+
+    private var problemLines: [Int: Bool] {
+        Dictionary(
+            document.info.problems.filter { $0.line > 0 }.map { ($0.line, $0.warning) },
+            uniquingKeysWith: { $0 && $1 }
+        )
+    }
+
+    /// Warnings in a file that has pages, placed at the page their line is on.
+    private var problemPositions: [(position: Double, warning: Bool)] {
+        let count = document.pageLines.count
+        guard count > 0 else { return [] }
+        return document.info.problems.compactMap { problem in
+            guard let page = page(containing: problem.line) else { return nil }
+            return (Double(page) / Double(count), problem.warning)
+        }
+    }
+
+    private func page(containing line: Int) -> Int? {
+        document.pageLines.firstIndex { $0?.contains(line) == true }
+    }
+
+    /// A click on a source line shows the page it is on.
+    private func selectSourceLine(_ line: Int) {
+        guard let index = page(containing: line), index != controller.pageIndex else { return }
+        pageMovedBySource = true
+        controller.go(toPage: index)
+    }
+
+    /// Shows a line in the source, for a problem.
+    private func showLine(_ line: Int) {
+        showsCheck = false
+        if mode == .page { storedMode = compact ? .source : .split }
+        sourceFocus = line
+        if let index = page(containing: line) {
+            pageMovedBySource = true
+            controller.go(toPage: index)
+        }
+    }
+
+    private var pageSheet: some View {
+        NavigationStack {
+            PageSidebar(controller: controller, document: document) { _ in showsPageSheet = false }
+                .navigationTitle("Pages")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showsPageSheet = false }
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: Toolbar
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                if compact { showsThumbnailSheet = true } else { settings.showsThumbnails.toggle() }
+                if compact { showsPageSheet = true } else { settings.showsThumbnails.toggle() }
             } label: {
-                Label("Thumbnails", systemImage: compact ? "square.grid.2x2" : "sidebar.left")
+                Label("Pages", systemImage: "sidebar.left")
             }
-            .help("Show or hide page thumbnails")
-            .disabled(document.pdf == nil)
+            .help("Show or hide the pages sidebar")
+            .disabled(document.pdf == nil || mode == .source)
         }
 
-        #if os(macOS)
+        #if os(iOS)
+        if compact {
+            ToolbarItem(placement: .bottomBar) {
+                ViewModePicker(mode: modeBinding, compact: true)
+                    .frame(maxWidth: 260)
+            }
+        } else {
+            ToolbarItem(placement: .principal) {
+                ViewModePicker(mode: modeBinding, compact: false)
+            }
+        }
+        #else
+        ToolbarItem(placement: .principal) {
+            ViewModePicker(mode: modeBinding, compact: false)
+                .frame(width: 210)
+        }
+
         ToolbarItem {
             ControlGroup {
                 Button { controller.zoomOut() } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
@@ -111,7 +264,7 @@ struct ViewerView: View {
                 Button { controller.zoomIn() } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
                     .keyboardShortcut("=")
             }
-            .disabled(document.pdf == nil)
+            .disabled(document.pdf == nil || mode == .source)
             .help("Zoom")
         }
         #endif
@@ -122,7 +275,7 @@ struct ViewerView: View {
             }
             .help("Document check")
             .popover(isPresented: $showsCheck) {
-                CheckPanel(document: document, fileURL: fileURL)
+                CheckPanel(document: document, fileURL: fileURL, onSelectLine: showLine)
             }
         }
 
