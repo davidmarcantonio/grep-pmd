@@ -39,10 +39,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.davidmarcantonio.grep-pmd
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        INFOPLIST_KEY_CFBundleDisplayName: grep-pmd
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
         TARGETED_DEVICE_FAMILY: "1,2"
         OTHER_LDFLAGS: "-lc++"
       sdk[sdk=macosx*]:
@@ -50,6 +46,10 @@ targets:
     info:
       path: App/Resources/Info.plist
       properties:
+        CFBundleDisplayName: grep-pmd
+        LSApplicationCategoryType: public.app-category.productivity
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
         LSSupportsOpeningDocumentsInPlace: true
         UISupportsDocumentBrowser: true
         UIFileSharingEnabled: false

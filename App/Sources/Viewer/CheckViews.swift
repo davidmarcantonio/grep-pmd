@@ -12,7 +12,12 @@ struct CheckBadge: View {
     }
 
     private var title: String {
-        if !info.valid || renderError != nil { return "Not valid" }
+        // `valid` is false whenever the pages could not be laid out, which
+        // includes valid files that embed no font, so name the count, not a verdict.
+        if !info.valid || renderError != nil {
+            let count = max(info.errors.count, 1)
+            return count == 1 ? "1 problem" : "\(count) problems"
+        }
         return info.warnings.isEmpty ? "Valid" : "Valid, \(info.warnings.count) warnings"
     }
 
@@ -36,7 +41,7 @@ struct CheckPanel: View {
         let info = document.info
         Form {
             Section {
-                Label(info.valid ? "File checks out" : "File has problems",
+                Label(info.valid ? "File checks out" : "Pages can't be shown",
                       systemImage: info.valid ? "checkmark.seal.fill" : "xmark.seal.fill")
                     .foregroundStyle(info.valid ? Color.accentColor : .red)
                     .font(.headline)
