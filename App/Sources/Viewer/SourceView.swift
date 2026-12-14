@@ -78,12 +78,14 @@ struct SourceView: View {
     /// A line to scroll to. Cleared once it is shown.
     @Binding var focus: Int?
     var onSelect: (Int) -> Void = { _ in }
+    /// Wraps long lines instead of scrolling sideways (on iPhone).
+    var wraps = false
 
     @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 12
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView([.vertical, .horizontal]) {
+            ScrollView(wraps ? .vertical : [.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines) { line in
                         row(line)
@@ -115,10 +117,10 @@ struct SourceView: View {
             Text(verbatim: "\(line.number)")
                 .monospacedDigit()
                 .foregroundStyle(inPage ? Color.accentColor : Palette.lineNumber)
-                .frame(minWidth: 40, alignment: .trailing)
+                .frame(minWidth: wraps ? 30 : 40, alignment: .trailing)
             content(line)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 16)
+                .fixedSize(horizontal: !wraps, vertical: wraps)
+            Spacer(minLength: wraps ? 0 : 16)
         }
         .padding(.vertical, 1)
         .padding(.trailing, 12)

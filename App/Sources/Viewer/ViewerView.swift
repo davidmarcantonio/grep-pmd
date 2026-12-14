@@ -187,7 +187,8 @@ struct ViewerView: View {
             problems: problemLines,
             query: query,
             focus: $sourceFocus,
-            onSelect: selectSourceLine
+            onSelect: selectSourceLine,
+            wraps: compact
         )
     }
 
